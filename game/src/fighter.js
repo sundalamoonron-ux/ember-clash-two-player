@@ -43,6 +43,9 @@ export function createFighter(defId, side) {
     attack: null,
     attackHasHit: false,
     attackWhiffed: false,
+    bufferedAttack: null,
+    bufferAge: 0,
+    superShot: false,
     onGround: true,
     walkPhase: 0,
     hitstunFrames: 12,
@@ -67,8 +70,18 @@ export function createFighter(defId, side) {
 
   function startAttack(moveId) {
     const move = MOVES[moveId];
-    if (moveId === MOVE_FIREBALL && fighter.meter < move.cost) return false;
-    if (moveId === MOVE_FIREBALL) fighter.meter -= move.cost;
+    if (moveId === MOVE_FIREBALL) {
+      // A full meter turns the fireball into a Twin Ember: two shots at once.
+      if (fighter.meter >= METER.superCost) {
+        fighter.meter -= METER.superCost;
+        fighter.superShot = true;
+      } else if (fighter.meter >= move.cost) {
+        fighter.meter -= move.cost;
+        fighter.superShot = false;
+      } else {
+        return false;
+      }
+    }
     fighter.state = STATE_ATTACK;
     fighter.stateFrame = 0;
     fighter.attack = moveId;
@@ -139,6 +152,17 @@ export function createFighter(defId, side) {
     fighter.stateFrame += 1;
     const grounded = fighter.onGround;
 
+    // Input buffering: an attack pressed while the fighter cannot act yet
+    // (mid-swing, in hitstun) is held for 10 frames and comes out the
+    // moment the fighter is free, instead of being swallowed.
+    if (input.attack) {
+      fighter.bufferedAttack = input.attack;
+      fighter.bufferAge = 0;
+    } else if (fighter.bufferedAttack !== null) {
+      fighter.bufferAge += 1;
+      if (fighter.bufferAge > 10) fighter.bufferedAttack = null;
+    }
+
     if (grounded && fighter.state !== STATE_ATTACK && fighter.state !== STATE_HIT
       && fighter.state !== STATE_BLOCKSTUN && fighter.state !== STATE_DOWN
       && fighter.state !== STATE_KO && fighter.state !== STATE_WIN) {
@@ -162,7 +186,15 @@ export function createFighter(defId, side) {
           break;
         }
         if (input.attack) {
-          if (startAttack(input.attack)) break;
+          if (startAttack(input.attack)) {
+            fighter.bufferedAttack = null;
+            break;
+          }
+        }
+        const queued = fighter.bufferedAttack;
+        if (queued) {
+          fighter.bufferedAttack = null;
+          if (startAttack(queued)) break;
         }
         const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
         if (dir !== 0) {
@@ -176,8 +208,12 @@ export function createFighter(defId, side) {
         break;
       }
       case STATE_JUMP: {
-        if (input.attack && (input.attack === 'jab' || input.attack === 'kick')) {
-          if (startAttack(input.attack)) break;
+        const queued = input.attack || fighter.bufferedAttack;
+        if (queued && (queued === 'jab' || queued === 'kick')) {
+          if (startAttack(queued)) {
+            fighter.bufferedAttack = null;
+            break;
+          }
         }
         const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
         fighter.vx = dir * fighter.def.walkSpeed * 0.85;
@@ -194,6 +230,11 @@ export function createFighter(defId, side) {
       case STATE_ATTACK: {
         const move = MOVES[fighter.attack];
         const total = move.startup + move.active + move.recovery;
+        // A lunging strike carries the fighter forward through its wind-up
+        // and active frames, so the dash closes distance as it hits.
+        if (move.lunge && fighter.onGround && fighter.stateFrame <= move.startup + move.active) {
+          fighter.vx = fighter.facing * move.lunge;
+        }
         if (fighter.attack === MOVE_FIREBALL && fighter.stateFrame === move.startup) {
           fighter.stateFrame += 1;
           return 'fireball';
