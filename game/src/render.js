@@ -190,9 +190,23 @@ export function createRenderer(canvas) {
     context.scale(1, squash);
     const lean = fighter.state === STATE_HIT || fighter.state === STATE_BLOCKSTUN ? -0.14
       : fighter.state === STATE_ATTACK && fighter.attack === 'kick' ? 0.1
+      : fighter.state === STATE_ATTACK && fighter.attack === 'dash' ? 0.16
       : fighter.state === STATE_WALK ? 0.06 : 0;
     context.rotate(lean);
     drawBody(fighter, c, false);
+    // A guard that reads: a gold arc in front of a blocking fighter.
+    if (fighter.state === STATE_BLOCK || fighter.state === STATE_BLOCKSTUN) {
+      context.strokeStyle = 'rgba(255, 224, 102, 0.8)';
+      context.lineWidth = 5;
+      context.beginPath();
+      context.arc(fighter.width * 0.28, -fighter.height * 0.45, fighter.height * 0.42, -Math.PI * 0.45, Math.PI * 0.45);
+      context.stroke();
+      context.strokeStyle = 'rgba(255, 224, 102, 0.3)';
+      context.lineWidth = 10;
+      context.beginPath();
+      context.arc(fighter.width * 0.28, -fighter.height * 0.45, fighter.height * 0.42, -Math.PI * 0.45, Math.PI * 0.45);
+      context.stroke();
+    }
     context.restore();
   }
 
@@ -240,7 +254,7 @@ export function createRenderer(canvas) {
       context.fill();
     }
 
-    // Extended leg for kick and sweep.
+    // Extended leg for kick, sweep and the dash lunge.
     if (attack === 'kick' && fighter.stateFrame >= 6) {
       context.fillStyle = c.body;
       roundRect(context, w * 0.2, -h * 0.42, 74, 15, 7);
@@ -248,6 +262,22 @@ export function createRenderer(canvas) {
       context.fillStyle = c.dark;
       roundRect(context, w * 0.2 + 66, -h * 0.44, 18, 19, 6);
       context.fill();
+    } else if (attack === 'dash' && fighter.stateFrame >= 9) {
+      context.fillStyle = c.body;
+      roundRect(context, w * 0.2, -h * 0.32, 70, 14, 7);
+      context.fill();
+      context.fillStyle = c.dark;
+      roundRect(context, w * 0.2 + 62, -h * 0.34, 17, 18, 6);
+      context.fill();
+      // Speed lines trailing the lunge.
+      context.strokeStyle = 'rgba(255, 243, 224, 0.55)';
+      context.lineWidth = 3;
+      context.beginPath();
+      context.moveTo(-w * 0.3, -h * 0.3);
+      context.lineTo(-w * 0.75, -h * 0.3);
+      context.moveTo(-w * 0.25, -h * 0.5);
+      context.lineTo(-w * 0.6, -h * 0.5);
+      context.stroke();
     } else if (attack === 'sweep' && fighter.stateFrame >= 10) {
       context.fillStyle = c.body;
       roundRect(context, w * 0.15, -22, 84, 13, 6);
@@ -317,6 +347,17 @@ export function createRenderer(canvas) {
       context.beginPath();
       context.moveTo(-6, -h * 0.62);
       context.lineTo(30, -h * 0.72);
+      context.stroke();
+    } else if (attack === 'dash' && fighter.stateFrame >= 9) {
+      // Arms swept back in the lunge.
+      context.lineWidth = 12;
+      context.beginPath();
+      context.moveTo(8, -h * 0.64);
+      context.lineTo(-24, -h * 0.5);
+      context.stroke();
+      context.beginPath();
+      context.moveTo(-6, -h * 0.64);
+      context.lineTo(-30, -h * 0.62);
       context.stroke();
     } else if (fighter.state === STATE_BLOCK || fighter.state === STATE_BLOCKSTUN) {
       context.lineWidth = 14;
@@ -481,7 +522,7 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawHud(fighters, timeLeft, ghostHealth) {
+  function drawHud(fighters, timeLeft, ghostHealth, combo) {
     const [p1, p2] = fighters;
     const barWidth = 480;
     text(p1.def.name, 24, 78, 26, PALETTE.text, 'left', 'bold');
@@ -505,7 +546,10 @@ export function createRenderer(canvas) {
 
     drawMeter(24, FIELD.height - 34, 220, p1, false);
     drawMeter(FIELD.width - 244, FIELD.height - 34, 220, p2, true);
-    text('METER — 50 = Ember Toss', FIELD.width / 2, FIELD.height - 14, 14, PALETTE.muted, 'center');
+    text('METER — 50 = Ember Toss, 100 = Twin Ember', FIELD.width / 2, FIELD.height - 14, 14, PALETTE.muted, 'center');
+    if (combo && combo.count >= 2) {
+      text(`${combo.count} HITS!`, FIELD.width / 2, 122, 30, PALETTE.lanternGold, 'center', 'bold');
+    }
   }
 
   function drawBanner(main, sub, progress) {
@@ -586,14 +630,16 @@ export function createRenderer(canvas) {
     const rows = [
       ['KIRA  (Player 1)', 'A / D move  •  W jump  •  S block'],
       ['', 'F jab (fast, short)  •  G kick  •  H tail sweep (low)'],
-      ['', 'T uppercut (anti-air)  •  J Ember Toss (costs 50 meter)'],
+      ['', 'T uppercut (overhead)  •  J Ember Toss  •  K Ember Dash (lunge)'],
       ['BRAM  (Player 2)', '← / → move  •  ↑ jump  •  ↓ block'],
-      ['', ', jab  •  . kick  •  / tail sweep  •  M uppercut  •  N Ember Toss'],
+      ['', ', jab  •  . kick  •  / tail sweep  •  M uppercut  •  N Ember Toss  •  B dash'],
       ['BLOCK', 'Hold S / ↓. Blocking stops damage but takes 1 chip damage.'],
-      ['METER', 'Builds when you hit or get hit. At 50, Ember Toss throws a fireball.'],
+      ['METER', 'Builds when you hit or get hit. At 50, Ember Toss throws a fireball;'],
+      ['', 'at 100 it is a Twin Ember — two shots at once.'],
+      ['UPPERCUT', 'An overhead: it beats a crouching guard. Jump it or step back.'],
       ['ROUNDS', 'First to 2 rounds wins the match. 60 second clock; on time-up'],
       ['', 'the fighter with more health takes the round.'],
-      ['MOUSE', 'Click the title buttons. Space starts, P pauses.'],
+      ['MOUSE', 'Click the title buttons. Space starts, P pauses, R rematches.'],
     ];
     let y = 190;
     for (const [head, line] of rows) {
@@ -640,7 +686,13 @@ export function createRenderer(canvas) {
     for (const shot of viewState.projectiles) drawFireball(shot);
     for (const fighter of viewState.fighters) drawFighter(fighter);
     viewState.particles.draw(context);
-    drawHud(viewState.fighters, viewState.timeLeft, viewState.ghostHealth);
+    for (const floater of viewState.floaters || []) {
+      const alpha = Math.max(0, floater.life / floater.maxLife);
+      context.globalAlpha = alpha;
+      text(floater.text, floater.x, floater.y - (1 - alpha) * 34, floater.size, floater.color, 'center', 'bold');
+    }
+    context.globalAlpha = 1;
+    drawHud(viewState.fighters, viewState.timeLeft, viewState.ghostHealth, viewState.combo);
 
     if (screen === SCREEN_INTRO) {
       const total = 100;
