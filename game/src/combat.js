@@ -17,18 +17,21 @@ function rectsOverlap(a, b) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
-/** A low strike is ducked under by a standing block; a high one sails over a crouch block. */
+/**
+ * The guard is a crouch: it covers mid and low strikes, but an overhead
+ * (the uppercut) sails over it — jump it or step back instead. A fighter
+ * already reeling in blockstun is still guarding, so it covers high too.
+ */
 function blockCovers(defender, move) {
   if (!defender.isBlocking()) return false;
-  if (move.height === 'low') return defender.state === 'block'; // crouch block only
-  if (move.height === 'high') return defender.state !== 'block';
+  if (move.height === 'high') return defender.state === 'blockstun';
   return true;
 }
 
 export function createCombat() {
   const projectiles = [];
 
-  function spawnFireball(owner) {
+  function spawnFireball(owner, twin) {
     const move = MOVES[MOVE_FIREBALL];
     const front = owner.x + (owner.facing * owner.width) / 2;
     projectiles.push({
@@ -40,6 +43,18 @@ export function createCombat() {
       radius: 20,
       life: 0,
     });
+    if (twin) {
+      // Twin Ember: a second shot riding just above the first.
+      projectiles.push({
+        x: front + owner.facing * 20,
+        y: owner.y - owner.height * 0.62 - 44,
+        vx: owner.facing * move.projectileSpeed,
+        owner,
+        damage: move.damage,
+        radius: 20,
+        life: 0,
+      });
+    }
     return COMBAT_FIREBALL;
   }
 
@@ -62,6 +77,9 @@ export function createCombat() {
       if (!rectsOverlap(box, hurt)) continue;
       attacker.attackHasHit = true;
       const blocked = blockCovers(defender, box.move);
+      // A counter hit: the defender was still winding up their own strike.
+      const counter = !blocked && defender.state === 'attack' && defender.attack !== null
+        && defender.stateFrame < MOVES[defender.attack].startup;
       const outcome = defender.takeHit(box.move, blocked, attacker.def.damageScale);
       attacker.gainMeter(box.move.meter);
       const point = {
@@ -69,6 +87,8 @@ export function createCombat() {
         y: defender.y - defender.height * 0.6,
         move: box.move,
         blocked,
+        counter,
+        attacker,
       };
       report.push(point);
       if (blocked) {
@@ -79,9 +99,11 @@ export function createCombat() {
       }
     }
 
-    // Projectiles fly, clash, and land.
+    // Projectiles fly, clash, and land. A clash removes two shots at once,
+    // which shifts the array: re-read the slot each pass, it may be gone.
     for (let index = projectiles.length - 1; index >= 0; index -= 1) {
       const shot = projectiles[index];
+      if (shot === undefined) continue;
       shot.life += 1;
       shot.x += shot.vx * (1 / 60);
       if (shot.x < -40 || shot.x > FIELD.width + 40 || shot.life > 240) {
@@ -105,9 +127,11 @@ export function createCombat() {
         if (!rectsOverlap(circle, hurt)) continue;
         projectiles.splice(projectiles.indexOf(shot), 1);
         const blocked = blockCovers(defender, MOVES[MOVE_FIREBALL]);
+        const counter = !blocked && defender.state === 'attack' && defender.attack !== null
+          && defender.stateFrame < MOVES[defender.attack].startup;
         const outcome = defender.takeHit(MOVES[MOVE_FIREBALL], blocked, shot.owner.def.damageScale);
         shot.owner.gainMeter(6);
-        report.push({ x: shot.x, y: shot.y, move: MOVES[MOVE_FIREBALL], blocked });
+        report.push({ x: shot.x, y: shot.y, move: MOVES[MOVE_FIREBALL], blocked, counter, attacker: shot.owner });
         events |= blocked ? COMBAT_BLOCKED : COMBAT_HIT;
         if (outcome === 'ko') events |= COMBAT_KO;
         break;
