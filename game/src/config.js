@@ -20,7 +20,7 @@ export const PHYSICS = {
 };
 
 export const HEALTH = { max: 100 };
-export const METER = { max: 100, onHitDealt: 9, onHitTaken: 6, onBlock: 3, fireballCost: 50 };
+export const METER = { max: 100, onHitDealt: 9, onHitTaken: 6, onBlock: 3, fireballCost: 50, superCost: 100 };
 
 export const HITSTOP = { light: 3, medium: 5, heavy: 8, ko: 14 };
 export const SHAKE = { light: 2, medium: 4, heavy: 8 };
