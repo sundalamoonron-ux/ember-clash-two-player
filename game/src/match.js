@@ -46,6 +46,8 @@ export function createMatch({ mode, random, sounds }) {
     slowmo: 0,
     ghostHealth: [HEALTH.max, HEALTH.max],
     ambientTimer: 0,
+    floaters: [],
+    combo: { attacker: null, count: 0, timer: 0 },
   };
 
   function startRound() {
@@ -61,6 +63,8 @@ export function createMatch({ mode, random, sounds }) {
     match.shake = 0;
     match.slowmo = 0;
     match.ghostHealth = [fighters[0].health, fighters[1].health];
+    match.floaters = [];
+    match.combo = { attacker: null, count: 0, timer: 0 };
     if (sounds) sounds.round();
   }
 
@@ -110,15 +114,26 @@ export function createMatch({ mode, random, sounds }) {
       return;
     }
 
+    const wasGround = [p1.onGround, p2.onGround];
     const fired1 = p1.update(input1, p2.x);
     const fired2 = p2.update(input2, p1.x);
     if (fired1 === 'fireball') {
-      combat.spawnFireball(p1);
+      const twin = p1.superShot;
+      p1.superShot = false;
+      combat.spawnFireball(p1, twin);
+      if (twin) match.floaters.push({ x: p1.x, y: p1.y - p1.height - 30, text: 'TWIN EMBER!', life: 0.9, maxLife: 0.9, color: '#ffe066', size: 30 });
       if (sounds) sounds.fireball();
     }
     if (fired2 === 'fireball') {
-      combat.spawnFireball(p2);
+      const twin = p2.superShot;
+      p2.superShot = false;
+      combat.spawnFireball(p2, twin);
+      if (twin) match.floaters.push({ x: p2.x, y: p2.y - p2.height - 30, text: 'TWIN EMBER!', life: 0.9, maxLife: 0.9, color: '#ffe066', size: 30 });
       if (sounds) sounds.fireball();
+    }
+    // Dust where a fighter lands after being airborne.
+    for (let i = 0; i < 2; i += 1) {
+      if (!wasGround[i] && fighters[i].onGround) particles.dust(fighters[i].x, FIELD.groundY);
     }
     combat.pushApart(p1, p2);
 
@@ -134,6 +149,19 @@ export function createMatch({ mode, random, sounds }) {
         particles.blockChip(hit.x, hit.y);
         if (sounds) sounds.block();
       } else {
+        // Combo: consecutive unblocked hits by the same attacker, each one
+        // refreshing a short window, so a juggle or a pressure string counts.
+        if (match.combo.attacker === hit.attacker && match.combo.timer > 0) match.combo.count += 1;
+        else match.combo = { attacker: hit.attacker, count: 1, timer: 0 };
+        match.combo.timer = 50;
+        const damage = Math.max(1, Math.round(hit.move.damage * hit.attacker.def.damageScale));
+        match.floaters.push({ x: hit.x, y: hit.y - 30, text: `-${damage}`, life: 0.8, maxLife: 0.8, color: hit.move.damage >= 12 ? '#ff7a2f' : '#fff3e0', size: hit.move.damage >= 12 ? 30 : 24 });
+        if (hit.counter) {
+          match.floaters.push({ x: hit.x, y: hit.y - 64, text: 'COUNTER!', life: 0.9, maxLife: 0.9, color: '#ffe066', size: 26 });
+        }
+        if (match.combo.count >= 2) {
+          match.floaters.push({ x: hit.attacker.x, y: hit.attacker.y - hit.attacker.height - 44, text: `${match.combo.count} HITS!`, life: 0.9, maxLife: 0.9, color: '#ffe066', size: 30 });
+        }
         particles.hitSpark(hit.x, hit.y, hit.move.damage >= 12);
         match.shake = Math.max(match.shake, hit.move.shake);
         if (sounds) {
@@ -198,6 +226,14 @@ export function createMatch({ mode, random, sounds }) {
       else match.ghostHealth[i] = target;
     }
 
+    // Floating damage numbers rise and fade; the combo window ticks down.
+    for (const floater of match.floaters) floater.life -= STEP;
+    match.floaters = match.floaters.filter((floater) => floater.life > 0);
+    if (match.combo.timer > 0) {
+      match.combo.timer -= 1;
+      if (match.combo.timer === 0) match.combo = { attacker: null, count: 0, timer: 0 };
+    }
+
     if (match.phase === PHASE_INTRO) {
       match.introFrame += 1;
       if (match.introFrame === 56 && sounds) sounds.bell();
@@ -240,6 +276,8 @@ export function createMatch({ mode, random, sounds }) {
       fighters,
       projectiles: combat.projectiles,
       particles,
+      floaters: match.floaters,
+      combo: match.combo,
       timeLeft: match.timeLeft,
       ghostHealth: match.ghostHealth,
       round: match.round,
