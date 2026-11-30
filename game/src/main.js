@@ -6,6 +6,10 @@
 // ?seed=N fixes the match's random stream. ?shot=title|fight|special|ko
 // (with &seed=N) stages that scene instead of running the loop, paints it
 // twice and sets window.__shotReady for a screenshot.
+//
+// On the title screen Space starts a 2-player match (1 and 2 pick the mode,
+// the buttons do the same with the mouse). After a match ends, Space starts
+// a rematch and R starts one too; T goes back to the title screen.
 
 import { RECORD_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
@@ -91,7 +95,7 @@ function runGame() {
     record.played += 1;
     if (match.matchWinner === match.fighters[0]) record.wins += 1;
     saveRecord(record);
-    announce(`${match.matchWinner.def.name} wins the match ${match.matchWinner.roundsWon} to ${match.matchLoser.roundsWon}. Press Space for a rematch.`);
+    announce(`${match.matchWinner.def.name} wins the match ${match.matchWinner.roundsWon} to ${match.matchLoser.roundsWon}. Press Space or R for a rematch.`);
   }
 
   function buttonAt(point, buttons) {
@@ -118,6 +122,7 @@ function runGame() {
     if (screen === SCREEN_TITLE) {
       if (modeRequest === 'versus') startMatch('versus');
       else if (modeRequest === 'cpu') startMatch('cpu');
+      else if (actions & ACTION_CONFIRM) startMatch('versus');
       else if (click) {
         const hit = buttonAt(click, renderer.titleButtons());
         if (hit === 'versus') startMatch('versus');
@@ -130,7 +135,7 @@ function runGame() {
     }
     if (screen === SCREEN_HELP) {
       if (actions & ACTION_CONFIRM && click) screen = SCREEN_TITLE;
-      renderer.draw({ screen: SCREEN_HELP, fighters: match.fighters, projectiles: [], particles: match.particles, timeLeft: 60, ghostHealth: [100, 100], round: 1, introFrame: 0, roundEndFrame: 0, roundBanner: '', roundSub: '', winner: null, loser: null, shake: 0 });
+      renderer.draw({ screen: SCREEN_HELP, fighters: match.fighters, projectiles: [], particles: match.particles, timeLeft: 60, ghostHealth: [100, 100], round: 1, introFrame: 0, roundEndFrame: 0, roundBanner: '', roundSub: '', winner: null, loser: null, shake: 0, floaters: [], combo: null });
       return;
     }
 
@@ -157,13 +162,10 @@ function runGame() {
       finishMatch();
     }
 
-    if (actions & ACTION_CONFIRM) {
+    if (actions & ACTION_CONFIRM || input.isHeld('KeyR')) {
       if (view.screen === 'matchEnd') {
         startMatch(mode);
         return;
-      }
-      if (view.screen === 'intro' || view.screen === 'play') {
-        // A click during the fight is a taunt-free no-op: the keyboard fights.
       }
     }
     if (input.isHeld('KeyT') && view.screen === 'matchEnd') {
@@ -173,7 +175,7 @@ function runGame() {
 
     const input1 = input.playerInput(0);
     const input2 = mode === 'cpu' && match.cpu
-      ? match.cpu.decide(match.fighters[1], match.fighters[0])
+      ? match.cpu.decide(match.fighters[1], match.fighters[0], match.combat.projectiles)
       : input.playerInput(1);
     accumulator += Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
